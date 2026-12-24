@@ -412,6 +412,23 @@ test("爆品图复刻：路由重定向、配置栏交互、结果区单卡与�
   assert.match(await batch.locator('[data-status="running"]').textContent(), /分析中/);
   assert.equal(await batch.locator("[data-replica-skeleton]").count(), 2);
 
+  async function checkReferencePreview(container) {
+    const thumb = container.getByTitle("对应参考图");
+    const url = await thumb.locator("img").getAttribute("src");
+    await thumb.click({ timeout: 2000 });
+    const dialog = page.getByRole("dialog", { name: /参考原图/ });
+    const original = dialog.getByRole("img");
+    await original.waitFor({ timeout: 2000 });
+    assert.equal(await original.getAttribute("src"), url + "?kind=original");
+    await original.evaluate(image => image.decode());
+    await dialog.getByRole("button", { name: "查看原始尺寸" }).click();
+    assert.ok(await original.evaluate(image => image.clientWidth === image.naturalWidth));
+    await dialog.getByRole("button", { name: "适应窗口" }).click();
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "hidden" });
+  }
+  await checkReferencePreview(batch.locator("[data-replica-skeleton]").first());
+
   // Release analysis -> enters image_generating
   analysisGate.resolve();
   await batch.getByText(/生成中 0\/2/).waitFor({ timeout: 8000 });
@@ -441,6 +458,13 @@ test("爆品图复刻：路由重定向、配置栏交互、结果区单卡与�
         overlayBox.y + overlayBox.height <= photoBox.y + photoBox.height / 2,
       `ref overlay must sit inside top-left of 复刻图片对比区域`,
     );
+    await checkReferencePreview(card);
+    const result = card.getByRole("button", { name: /^放大查看 / });
+    await result.click();
+    const preview = page.getByRole("dialog");
+    assert.equal(await preview.getByRole("img").getAttribute("src"), await result.locator("img").getAttribute("src"));
+    await preview.getByRole("button", { name: "关闭", exact: true }).click();
+    await preview.waitFor({ state: "hidden" });
   }
 
   await desktop.check("复刻结果", batch.getByRole("button", { name: "重命名任务" }),
@@ -604,6 +628,7 @@ test("爆品图复刻：路由重定向、配置栏交互、结果区单卡与�
   assert.equal(await ratioSelect.inputValue(), "3:4");
   assert.equal(await sizeSelect.inputValue(), "2K");
   assert.equal(await batch.locator("[data-replica-card]").count(), 1);
+  await checkReferencePreview(batch.locator("[data-replica-card]").first());
 
   await page.reload();
   await page.getByLabel("单张参考要求 1").waitFor();

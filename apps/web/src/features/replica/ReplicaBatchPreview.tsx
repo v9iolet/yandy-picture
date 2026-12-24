@@ -148,7 +148,21 @@ export function ReplicaBatchPreview({
   const scope = useDraftScope();
   const client = useQueryClient();
   const [notice, setNotice] = useState<BatchNotice | null>(null);
-  const [preview, setPreview] = useState<{ url: string; title: string } | null>(null);
+  const [preview, setPreview] = useState<{ url: string; title: string; zoomed?: boolean } | null>(null);
+
+  function referenceButton(thumbnail: string, original: string, label: string) {
+    return (
+      <button
+        type="button"
+        className="absolute top-2 left-2 box-border size-11 cursor-zoom-in overflow-hidden rounded-md border-2 border-solid border-white bg-white p-0 shadow-md hover:ring-2 hover:ring-primary focus-visible:ring-2 focus-visible:ring-primary"
+        title="对应参考图"
+        aria-label={`查看参考原图 ${label}`}
+        onClick={() => setPreview({ url: original, title: `参考原图 · ${label}` })}
+      >
+        <img className="size-full object-contain" src={thumbnail} alt={label} />
+      </button>
+    );
+  }
   const [renaming, setRenaming] = useState(false);
   const [nameDraft, setNameDraft] = useState(state.suite.name);
 
@@ -414,6 +428,7 @@ export function ReplicaBatchPreview({
       {cards.length > 0 ? (
         <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,260px),1fr))] items-start gap-4">
           {cards.map((card, index) => {
+            const reference = references.find(ref => ref.id === card.replicaReferenceId);
             const cardSketch = Boolean(card.styleSketch ?? isStyleSketch);
             const cardGenerating =
               (running && !card.previewUrl) ||
@@ -449,11 +464,7 @@ export function ReplicaBatchPreview({
                       <p>{card.errorMessage || "图片生成失败，请重试"}</p>
                     </div>
                   )}
-                  {card.replicaReferenceThumbnailUrl && (
-                    <div className="pointer-events-none absolute top-2 left-2 box-border size-11 overflow-hidden rounded-md border-2 border-solid border-white bg-white shadow-md [&_img]:size-full [&_img]:object-contain" title="对应参考图">
-                      <img src={card.replicaReferenceThumbnailUrl} alt={`${card.title} 参考图`} />
-                    </div>
-                  )}
+                  {reference && referenceButton(reference.thumbnailPreviewUrl, reference.originalPreviewUrl, `${card.title} 参考图`)}
                   {cardSketch && <Badge className="absolute top-2 right-2 bg-amber-100 text-amber-950 shadow-sm" variant="warning">风格示意</Badge>}
                   {card.previewUrl && cardGenerating && (
                     <div className="absolute right-2 bottom-2 rounded-md bg-black/70 px-2 py-1 text-xs text-white">生成中…</div>
@@ -519,11 +530,7 @@ export function ReplicaBatchPreview({
                 className="relative grid aspect-square animate-pulse place-items-center rounded-xl bg-muted"
                 data-replica-skeleton
               >
-                {ref?.thumbnailPreviewUrl && (
-                  <div className="pointer-events-none absolute top-2 left-2 box-border size-11 overflow-hidden rounded-md border-2 border-solid border-white bg-white shadow-md [&_img]:size-full [&_img]:object-contain" title="对应参考图">
-                    <img src={ref.thumbnailPreviewUrl} alt={ref.filename} />
-                  </div>
-                )}
+                {ref && referenceButton(ref.thumbnailPreviewUrl, ref.originalPreviewUrl, ref.filename)}
                 <span className="text-sm text-muted-foreground">
                   {running
                     ? currentPhase === "replica_analyzing"
@@ -666,8 +673,17 @@ export function ReplicaBatchPreview({
       )}
 
       {preview && (
-        <StudioDialog title={preview.title} close={() => setPreview(null)}>
-          <img className="block" src={preview.url} alt={preview.title} />
+        <StudioDialog wide title={preview.title} close={() => setPreview(null)} className="grid-cols-1 [overflow-wrap:anywhere]">
+          <div className="max-h-[75dvh] overflow-auto">
+            <button
+              type="button"
+              className={preview.zoomed ? "block w-max min-w-full cursor-zoom-out" : "block w-full cursor-zoom-in"}
+              aria-label={preview.zoomed ? "适应窗口" : "查看原始尺寸"}
+              onClick={() => setPreview({ ...preview, zoomed: !preview.zoomed })}
+            >
+              <img className={preview.zoomed ? "mx-auto block max-w-none" : "block max-h-[75dvh] w-full object-contain"} src={preview.url} alt={preview.title} />
+            </button>
+          </div>
         </StudioDialog>
       )}
     </section>
