@@ -33,4 +33,6 @@ export function registerReplicaRoutes(app: FastifyInstance, { deps, pipeline, re
   });
   app.get("/api/replicas/:suiteId/references/:referenceId/preview", preview);
   app.get("/api/replicas/:suiteId/references/:referenceId/preview/:kind", preview);
+  app.get("/api/replicas/:suiteId/products/:productId/preview", respond(({ params, query }) =>
+    replicaPipeline.previewProduct(params.suiteId, params.productId, query.get("kind") === "original" ? "original" : "thumbnail")));
 }

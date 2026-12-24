@@ -1,4 +1,4 @@
-import { useNavigate } from "@tanstack/react-router";
+import { useLocation, useNavigate } from "@tanstack/react-router";
 import { createGenerationActions } from "../api/client";
 import { useGuestPreview } from "../components/GuestPreviewEmptyState";
 import { createTextStorageStore } from "../lib/draft-storage";
@@ -25,7 +25,7 @@ import { ReplicaBatchPreview } from "../features/replica/ReplicaBatchPreview";
 import { ReplicaConfigPanel } from "../features/replica/ReplicaConfigPanel";
 import { ReplicaEmptyState } from "../features/replica/ReplicaEmptyState";
 import {
-  createReplicaWorkspace, REPLICA_LAST_SUITE_STORAGE_KEY,
+  createReplicaDraftStore, createReplicaWorkspace, REPLICA_LAST_SUITE_STORAGE_KEY,
 } from "../features/replica/replica-draft-store";
 import {
   allowedReplicaSizes,
@@ -35,10 +35,17 @@ import {
   REPLICA_CLONE_LEVEL_LABELS,
   REPLICA_SCENE_LABELS,
   replicaApi,
+  replicaUpload,
   type ReplicaCloneLevel,
   type ReplicaConfigDraft,
   type ReplicaSceneType,
 } from "../features/replica/replica-types";
+
+declare module "@tanstack/react-router" {
+  interface HistoryState {
+    replicaHistoryId?: string;
+  }
+}
 
 export function ReplicaStudioPage({
   suiteId,
@@ -50,7 +57,11 @@ export function ReplicaStudioPage({
   const navigate = useNavigate();
   const scope = useDraftScope();
   const { allowAction, guest } = useGuestPreview();
-  const [workspace] = useState(() => createReplicaWorkspace(scope));
+  const [localDraft] = useState(() => createReplicaWorkspace(scope));
+  const selectedHistory = useLocation({ select: location => location.state.replicaHistoryId });
+  const [historyDraft, setHistoryDraft] = useState<{ id: string; store: typeof localDraft }>();
+  const viewingHistory = !!suiteId && selectedHistory === suiteId;
+  const workspace = viewingHistory && historyDraft?.id === suiteId ? historyDraft.store : localDraft;
   const [submitGeneration] = useState(createGenerationActions);
   const [lastSuite] = useState(() => createTextStorageStore({
     storage: scopedStorage(scope), key: REPLICA_LAST_SUITE_STORAGE_KEY,
@@ -70,14 +81,33 @@ export function ReplicaStudioPage({
   const loadingBatch = !!id && batch.isPending;
   const batchError = suiteId && batch.error ? message(batch.error) : "";
 
+  // Only an explicit selection restores inputs. Polling must preserve subsequent edits.
+  useLayoutEffect(() => {
+    if (!selectedHistory || selectedHistory !== suiteId) {
+      setHistoryDraft(undefined);
+      return;
+    }
+    if (historyDraft?.id === selectedHistory || currentState?.suite.id !== selectedHistory) return;
+    setHistoryDraft({
+      id: selectedHistory,
+      store: createReplicaDraftStore({
+        scope, history: currentState, storage: null, legacySessionStorage: null, blobStorage: null,
+      }),
+    });
+  }, [currentState, historyDraft, scope, selectedHistory, suiteId]);
+
+  useEffect(() => {
+    return () => historyDraft?.store.releasePreviews();
+  }, [historyDraft]);
+
   useEffect(() => {
     const previous = document.title;
     document.title = "爆品图复刻 · PicAgent";
     return () => {
       document.title = previous;
-      workspace.releasePreviews();
+      localDraft.releasePreviews();
     };
-  }, [workspace]);
+  }, [localDraft]);
 
   useEffect(() => {
     if (!id) return;
@@ -127,7 +157,7 @@ export function ReplicaStudioPage({
     if (id) void cache.invalidate(id);
     lastSuite.remove();
     setRestoreId(null);
-    workspace.clearDraft();
+    localDraft.clearDraft();
     setPageNotice("");
     void navigate({ to: "/create/replica" });
   }
@@ -144,7 +174,11 @@ export function ReplicaStudioPage({
     setPageNotice("");
     if (id && next !== id) void cache.invalidate(id);
     void cache.refresh(next);
-    if (next !== suiteId) void navigate({ to: "/create/replica", search: { suite: next } });
+    if (next === selectedHistory) setHistoryDraft(undefined);
+    void navigate({
+      to: "/create/replica", search: { suite: next },
+      state: { replicaHistoryId: next }, replace: next === suiteId,
+    });
   }
 
   const create = useMutation({
@@ -153,17 +187,11 @@ export function ReplicaStudioPage({
       const validRefs = references.filter(item => item.status === "ready");
       const readyProducts = products.filter(item => item.status === "ready");
       const payload = {
-        references: validRefs.map((item) => ({
-          filename: item.filename,
-          mimeType: item.mimeType,
-          bytesBase64: item.bytesBase64,
+        references: await Promise.all(validRefs.map(async (item) => ({
+          ...await replicaUpload(item),
           remark: item.remark.trim(),
-        })),
-        products: readyProducts.map((item) => ({
-          filename: item.filename,
-          mimeType: item.mimeType,
-          bytesBase64: item.bytesBase64,
-        })),
+        }))),
+        products: await Promise.all(readyProducts.map(replicaUpload)),
         sceneType: effectiveConfig.sceneType,
         cloneLevel: effectiveConfig.cloneLevel,
         unifiedRequirement: effectiveConfig.unifiedRequirement.trim(),
@@ -254,7 +282,7 @@ export function ReplicaStudioPage({
           products={products}
           config={effectiveConfig}
           imageOptions={imageOptions}
-          submitting={submitting}
+          submitting={submitting || (viewingHistory && loadingBatch)}
           refNotice={refNotice}
           productNotice={productNotice}
           onAddReferences={workspace.addReferences}

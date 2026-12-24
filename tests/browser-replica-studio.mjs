@@ -380,7 +380,7 @@ test("爆品图复刻：路由重定向、配置栏交互、结果区单卡与�
   const sizeSelect = page.getByLabel("分辨率", { exact: true });
   assert.equal(await languageSelect.inputValue(), "zh");
   assert.equal(await ratioSelect.inputValue(), "reference");
-  assert.deepEqual(await ratioSelect.locator("option").allTextContents(), ["参考图比例", "1:1", "3:4", "4:3"]);
+  assert.deepEqual(await ratioSelect.locator("option").allTextContents(), ["参考图比例", "1:1", "2:3", "3:2", "3:4", "4:3", "16:9", "9:16"]);
   // 4K must be excluded in replica mode
   assert.deepEqual(await sizeSelect.locator("option").allTextContents(), ["1K", "2K"]);
   await sizeSelect.selectOption("2K");
@@ -565,6 +565,7 @@ test("爆品图复刻：路由重定向、配置栏交互、结果区单卡与�
   await secondCard.getByRole("menuitem", { name: "存为爆品图反推资产", exact: true }).click();
   const saveReverseRes = await saveReverseReq;
   assert.equal(saveReverseRes.status(), 201);
+  const savedReverseId = (await saveReverseRes.json()).data.id;
   await batch.getByText(/已存为爆品图反推资产/).waitFor();
 
   await secondCard.getByRole("button", { name: "删除", exact: true }).click();
@@ -595,7 +596,33 @@ test("爆品图复刻：路由重定向、配置栏交互、结果区单卡与�
   await drawer.getByRole("button", { name: /桌面快充升级版/ }).click();
   await page.waitForURL(`**/create/replica?suite=${suiteId}`);
   await batch.getByRole("heading", { name: "桌面快充升级版", exact: true }).waitFor();
+  await page.waitForFunction(() => document.querySelectorAll("[data-ref-item]").length === 2 &&
+    document.querySelectorAll("[data-product-item]").length === 2, undefined, { timeout: 4000 });
+  assert.equal(await page.getByLabel("单张参考要求 1").inputValue(), postCall.body.references[0].remark);
+  assert.equal(await page.getByLabel("商品信息", { exact: true }).inputValue(), postCall.body.productInfo);
+  assert.equal(await page.getByLabel("统一复刻要求", { exact: true }).inputValue(), postCall.body.unifiedRequirement);
+  assert.equal(await ratioSelect.inputValue(), "3:4");
+  assert.equal(await sizeSelect.inputValue(), "2K");
   assert.equal(await batch.locator("[data-replica-card]").count(), 1);
+
+  await page.reload();
+  await page.getByLabel("单张参考要求 1").waitFor();
+  await page.waitForFunction(() => {
+    const images = document.querySelectorAll("[data-ref-item] img, [data-product-item] img");
+    return images.length === 4 && [...images].every(image => image.naturalWidth > 0);
+  }, undefined, { timeout: 5000 });
+  await page.getByLabel("单张参考要求 1").fill("修改后的备注");
+  await page.route("**/api/replicas", route => route.fulfill({
+    status: 500, json: { error: { message: "模拟提交失败" } },
+  }));
+  const retry = page.waitForRequest(request => request.url().endsWith("/api/replicas") && request.method() === "POST");
+  await page.getByRole("button", { name: "一键复刻（2张）", exact: true }).click();
+  const replay = (await retry).postDataJSON();
+  assert.deepEqual(replay.references, [
+    { ...postCall.body.references[0], remark: "修改后的备注" }, postCall.body.references[1],
+  ]);
+  assert.deepEqual(replay.products, postCall.body.products);
+  await page.getByText("模拟提交失败").waitFor();
 
   await batch.getByRole("button", { name: "删除批次", exact: true }).click();
   const deleteBatchDialog = page.getByRole("dialog", { name: "删除复刻批次" });
@@ -606,7 +633,6 @@ test("爆品图复刻：路由重定向、配置栏交互、结果区单卡与�
   await page.getByRole("heading", { name: "爆品图复刻", level: 2, exact: true }).waitFor();
 
   // 14. Verify saved reverse reference asset can be published on /assets (encoded reverse%3A<id> status & preview)
-  const savedReverseId = (await saveReverseRes.json()).data.id;
   await page.goto(url + "assets");
   await page.getByRole("radio", { name: "草稿", exact: true }).check();
   await page.getByRole("article").filter({ hasText: "桌面快充升级版" }).first().click();
@@ -646,7 +672,7 @@ test("爆品图复刻：失败单卡展示错误原因并支持单卡重新生�
   await batch.locator('[data-status="failed"]').waitFor({ timeout: 10000 });
   const card = batch.locator("[data-replica-card]").first();
   await card.getByText("生成失败", { exact: true }).waitFor();
-  await card.getByText("套图图片生成失败", { exact: true }).waitFor();
+  await card.getByText("复刻图片生成失败", { exact: true }).waitFor();
 
   // Recover via single-card regenerate button
   failFirstRun = false;

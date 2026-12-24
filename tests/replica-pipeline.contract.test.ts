@@ -487,6 +487,12 @@ test("replica end-to-end flow: card count, input order, role prefix, ratio=refer
   assert.equal(state.progress.completed, 2);
 
   // Verify studio-state cards & reference previews
+  const product = state.replicaProducts[0];
+  const original = await f.app.request("GET", product.originalPreviewUrl);
+  assert.equal(original.status, 200);
+  assert.deepEqual(original.raw, prodUploadBytes);
+  assert.equal((await f.app.request("GET", product.thumbnailPreviewUrl)).status, 200);
+  assert.equal((await f.app.request("GET", product.originalPreviewUrl.replace(product.id, "missing"))).status, 404);
   for (const card of state.cards) {
     assert.ok(card.replicaReferenceId);
     assert.equal(card.replicaReferenceThumbnailUrl, `/api/replicas/${suiteId}/references/${card.replicaReferenceId}/preview`);
