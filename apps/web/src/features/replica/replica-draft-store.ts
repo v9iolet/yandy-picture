@@ -1,7 +1,7 @@
 import { createWorkbenchStore } from "../../lib/workbench-store";
 import { scopedBlobs, scopedStorage, type DraftScope } from "../../lib/draft-scope";
 import { createWebStorageStore, type StorageLike } from "../../lib/draft-storage";
-import { sanitizeSelectedProductCardSummary } from "../../components/product-card-picker/types";
+import { sanitizeSelectedProductCardSummary, toSelectedProductCardSummary } from "../../components/product-card-picker/types";
 import {
   replicaDraftBlobStorage,
   type ReplicaDraftBlobStorage,
@@ -24,6 +24,8 @@ import {
   type ReplicaProductDraft,
   type ReplicaReferenceDraft,
   type ReplicaSceneType,
+  type ReplicaImageView,
+  type ReplicaStudioState,
 } from "./replica-types";
 
 export const REPLICA_LAST_SUITE_STORAGE_KEY = "picagent:replica-studio:last-suite-id";
@@ -226,6 +228,7 @@ function reorderList<T>(items: readonly T[], fromIndex: number, toIndex: number)
 }
 
 export interface ReplicaDraftStoreDeps {
+  history?: ReplicaStudioState;
   scope?: DraftScope;
   storage?: StorageLike | null;
   legacySessionStorage?: StorageLike | null;
@@ -325,10 +328,30 @@ export function createReplicaDraftStore(deps: ReplicaDraftStoreDeps = {}): Repli
     }
   }
 
+  const history = deps.history;
+  const config = history?.pipeline?.config;
+  const card = history?.productCardSnapshot ?? config?.productCardSnapshot;
+  function restoredImage(image: ReplicaImageView) {
+    return {
+      localId: image.id, filename: image.filename, mimeType: image.mimeType, sha256: image.sha256,
+      previewUrl: image.thumbnailPreviewUrl, originalPreviewUrl: image.originalPreviewUrl,
+      bytesBase64: "", status: "ready" as const,
+    };
+  }
+  if (history) {
+    for (const ref of history.replicaReferences ?? []) {
+      initialReferences.push({ ...restoredImage(ref), remark: ref.remark ?? "" });
+    }
+    for (const product of history.replicaProducts ?? []) {
+      if (product.sourceKind === "upload") initialProducts.push({ ...restoredImage(product), sourceKind: "upload" });
+    }
+  }
   const store = createWorkbenchStore<ReplicaDraftSnapshot>(deps.scope ?? "offline", "replica-studio", () => ({
     references: initialReferences,
     products: initialProducts,
-    config: initialPersisted?.config ?? legacyConfig.read() ?? { ...INITIAL_REPLICA_CONFIG },
+    config: history ? sanitizeConfigDraft({
+      ...config, productCardSummary: card ? toSelectedProductCardSummary(card) : null,
+    }) : initialPersisted?.config ?? legacyConfig.read() ?? { ...INITIAL_REPLICA_CONFIG },
     refNotice: "",
     productNotice: "",
   }));

@@ -80,6 +80,7 @@ export const REPLICA_LANGUAGE_OPTIONS: ReadonlyArray<{
 ];
 
 export interface ReplicaReferenceDraft {
+  originalPreviewUrl?: string;
   localId: string;
   filename: string;
   mimeType: string;
@@ -92,6 +93,7 @@ export interface ReplicaReferenceDraft {
 }
 
 export interface ReplicaProductDraft {
+  originalPreviewUrl?: string;
   localId: string;
   sourceKind: "upload";
   filename: string;
@@ -176,7 +178,7 @@ export interface ReplicaResultCard extends ResolvedDeliverySlot {
   styleSketch?: boolean;
 }
 
-export interface ReplicaReferenceView {
+export interface ReplicaImageView {
   id: string;
   suiteId: string;
   ordinal: number;
@@ -184,9 +186,13 @@ export interface ReplicaReferenceView {
   mimeType: string;
   width: number;
   height: number;
-  remark: string;
+  sha256: string;
   thumbnailPreviewUrl: string;
   originalPreviewUrl: string;
+}
+
+export interface ReplicaReferenceView extends ReplicaImageView {
+  remark: string;
 }
 
 export interface ReplicaStudioState {
@@ -204,7 +210,15 @@ export interface ReplicaStudioState {
   styleSketch?: boolean;
   productCardSnapshot?: ProductCardSnapshot | null;
   replicaReferences?: ReplicaReferenceView[];
-  replicaProducts?: Array<Record<string, unknown>>;
+  replicaProducts?: Array<ReplicaImageView & { sourceKind: string }>;
+}
+
+export async function replicaUpload(item: ReplicaReferenceDraft | ReplicaProductDraft) {
+  const { filename, mimeType, originalPreviewUrl } = item;
+  if (!originalPreviewUrl) return { filename, mimeType, bytesBase64: item.bytesBase64 };
+  const response = await fetchApiResponse(originalPreviewUrl);
+  if (!response.ok) throw new Error(`无法读取历史原图「${filename}」，请重新上传。`);
+  return { filename, mimeType, bytesBase64: arrayBufferToBase64(await response.arrayBuffer()) };
 }
 
 export function charCount(value: string): number {

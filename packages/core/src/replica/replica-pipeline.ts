@@ -711,7 +711,18 @@ export function createReplicaPipeline(deps: ReplicaPipelineDependencies) {
     if (!await deps.repository.getSuite(suiteId)) return fail("INVALID_SUITE_ID", 404);
     const ref = await replicaRepository.getReference(suiteId, referenceId);
     if (!ref) return fail("REPLICA_REFERENCE_NOT_FOUND", 404);
-    const key = kind === "original" ? ref.objectKey : ref.thumbnailObjectKey;
+    return previewImage(kind === "original" ? ref.objectKey : ref.thumbnailObjectKey);
+  }
+
+  async function previewProduct(suiteId: string, productId: string, kind: "thumbnail" | "original") {
+    if (!await deps.repository.getSuite(suiteId)) return fail("INVALID_SUITE_ID", 404);
+    const products = await replicaRepository.listProductImages(suiteId);
+    const product = products.find(item => item.id === productId && item.sourceKind === "upload");
+    if (!product) return fail("OBJECT_NOT_FOUND", 404);
+    return previewImage(kind === "original" ? product.objectKey : product.thumbnailObjectKey ?? product.objectKey);
+  }
+
+  async function previewImage(key: string): Promise<AppResponse> {
     const object = await deps.storage.get(key);
     if (!object) return fail("OBJECT_NOT_FOUND", 404);
     return {
@@ -851,5 +862,5 @@ export function createReplicaPipeline(deps: ReplicaPipelineDependencies) {
     return ok(asset, 201);
   }
 
-  return { createReplica, resumeReplica, previewReference, saveReverseAsset };
+  return { createReplica, resumeReplica, previewReference, previewProduct, saveReverseAsset };
 }

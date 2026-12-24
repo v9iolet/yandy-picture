@@ -937,7 +937,10 @@ export function createSuitePipeline(deps: SuitePipelineDependencies) {
               thumbnailPreviewUrl: buildReplicaReferencePreviewUrl(suite.id, ref.id, "thumbnail"),
               originalPreviewUrl: buildReplicaReferencePreviewUrl(suite.id, ref.id, "original"),
             })),
-            replicaProducts,
+            replicaProducts: replicaProducts.map(product => {
+              const url = `/api/replicas/${suite.id}/products/${product.id}/preview`;
+              return { ...product, thumbnailPreviewUrl: url, originalPreviewUrl: `${url}?kind=original` };
+            }),
           }
         : {}),
     });
